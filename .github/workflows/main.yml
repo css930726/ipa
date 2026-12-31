@@ -1,0 +1,58 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -list -project NetFloat.xcodeproj
+
+      - name: 编译（真机 arm64，不做签名）
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project NetFloat.xcodeproj \
+            -target NetFloat \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 打包 IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build -maxdepth 4 -name "NetFloat.app" -type d | head -n 1)
+          echo "app path: $APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry NetFloat.ipa Payload
+          ls -lh NetFloat.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetFloat-unsigned-ipa
+          path: out/NetFloat.ipa
+          if-no-files-found: error
