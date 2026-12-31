@@ -1,6 +1,6 @@
 //
 //  SpeedGaugeRenderer.swift
-//  把「实时速率」画成一张圆形仪表图，并封装成画中画可用的 CMSampleBuffer。
+//  横条版：把实时速率画成一条宽扁横条，画中画窗口天然就是小尺寸细条。
 //
 
 import UIKit
@@ -9,10 +9,12 @@ import CoreMedia
 
 final class SpeedGaugeRenderer {
 
-    private let pixelSize: Int
+    private let width: Int
+    private let height: Int
 
-    init(pixelSize: Int = 360) {
-        self.pixelSize = pixelSize
+    init(width: Int = 720, height: Int = 180) {
+        self.width = width
+        self.height = height
     }
 
     // MARK: - 对外：生成一帧
@@ -50,12 +52,12 @@ final class SpeedGaugeRenderer {
     static func split(_ bytesPerSecond: Double) -> (value: String, unit: String) {
         let value = max(bytesPerSecond, 0)
 
-        if value < 1024 * 1024 * 0.9995 {                 // < 1 MB/s
+        if value < 1024 * 1024 * 0.9995 {
             let kb = value / 1024
             let text = kb >= 100 ? String(format: "%.0f", kb) : String(format: "%.1f", kb)
             return (text, "KB/s")
         }
-        if value < 1024 * 1024 * 1024 {                   // < 1 GB/s
+        if value < 1024 * 1024 * 1024 {
             return (String(format: "%.1f", value / (1024 * 1024)), "MB/s")
         }
         return (String(format: "%.2f", value / (1024 * 1024 * 1024)), "GB/s")
@@ -64,78 +66,82 @@ final class SpeedGaugeRenderer {
     // MARK: - 绘图
 
     func makeImage(download: Double, upload: Double) -> UIImage? {
-        let side = CGFloat(pixelSize)
+        let w = CGFloat(width)
+        let h = CGFloat(height)
 
         let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1          // 保证输出就是 360x360 像素，不随屏幕倍率变化
+        format.scale = 1
         format.opaque = true
 
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side),
-                                               format: format)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
 
         return renderer.image { context in
             let cg = context.cgContext
-            let full = CGRect(x: 0, y: 0, width: side, height: side)
 
-            // 底色：深色铺满，画中画窗口是圆角矩形，四角与底色融为一体
             cg.setFillColor(UIColor(red: 0.043, green: 0.055, blue: 0.075, alpha: 1).cgColor)
-            cg.fill(full)
+            cg.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
-            // 外圈轨道
-            let inset = side * 0.075
-            let ringRect = full.insetBy(dx: inset, dy: inset)
-            let lineWidth = side * 0.062
+            // 中间分隔线
+            cg.setFillColor(UIColor(white: 1.0, alpha: 0.12).cgColor)
+            cg.fill(CGRect(x: w / 2 - 0.5, y: h * 0.26, width: 1, height: h * 0.48))
 
-            cg.setLineWidth(lineWidth)
-            cg.setLineCap(.round)
-            cg.setStrokeColor(UIColor(white: 1.0, alpha: 0.10).cgColor)
-            cg.strokeEllipse(in: ringRect)
-
-            // 进度弧：按对数刻度映射 1B/s ~ 10MB/s
+            // 底部进度线
             let fraction = Self.progressFraction(for: download + upload)
-            if fraction > 0.004 {
-                let start = -CGFloat.pi / 2
-                let end = start + fraction * 2 * .pi
-                cg.setStrokeColor(UIColor(red: 0.16, green: 0.84, blue: 0.72, alpha: 1).cgColor)
-                cg.addArc(center: CGPoint(x: side / 2, y: side / 2),
-                          radius: ringRect.width / 2,
-                          startAngle: start,
-                          endAngle: end,
-                          clockwise: false)
-                cg.strokePath()
+            if fraction > 0.01 {
+                let barHeight = max(2, h * 0.022)
+                cg.setFillColor(UIColor(red: 0.16, green: 0.84, blue: 0.72, alpha: 1).cgColor)
+                cg.fill(CGRect(x: 0, y: h - barHeight, width: w * fraction, height: barHeight))
             }
 
-            // 文字
             let main = Self.split(download)
             let secondary = Self.split(upload)
 
-            let numberAttributes: [NSAttributedString.Key: Any] = [
-                .font: Self.roundedMonospacedFont(size: side * 0.185, weight: .semibold),
-                .foregroundColor: UIColor.white
-            ]
-            let unitAttributes: [NSAttributedString.Key: Any] = [
-                .font: Self.roundedMonospacedFont(size: side * 0.070, weight: .medium),
-                .foregroundColor: UIColor(white: 1.0, alpha: 0.57)
-            ]
-            let secondaryAttributes: [NSAttributedString.Key: Any] = [
-                .font: Self.roundedMonospacedFont(size: side * 0.062, weight: .medium),
-                .foregroundColor: UIColor(white: 1.0, alpha: 0.43)
-            ]
+            let left = Self.item(arrow: "↓",
+                                 value: main.value,
+                                 unit: main.unit,
+                                 numberSize: h * 0.38,
+                                 unitSize: h * 0.155,
+                                 numberColor: UIColor.white)
+            Self.draw(left, in: CGRect(x: 0, y: 0, width: w / 2, height: h))
 
-            let numberText = NSAttributedString(string: main.value, attributes: numberAttributes)
-            let unitText = NSAttributedString(string: main.unit, attributes: unitAttributes)
-            let secondaryText = NSAttributedString(string: "↑ " + secondary.value + " " + secondary.unit,
-                                                   attributes: secondaryAttributes)
-
-            Self.drawCentered(numberText, centerY: side * 0.452, canvasWidth: side)
-            Self.drawCentered(unitText, centerY: side * 0.575, canvasWidth: side)
-            Self.drawCentered(secondaryText, centerY: side * 0.663, canvasWidth: side)
+            let right = Self.item(arrow: "↑",
+                                  value: secondary.value,
+                                  unit: secondary.unit,
+                                  numberSize: h * 0.32,
+                                  unitSize: h * 0.145,
+                                  numberColor: UIColor(white: 1.0, alpha: 0.78))
+            Self.draw(right, in: CGRect(x: w / 2, y: 0, width: w / 2, height: h))
         }
     }
 
-    private static func drawCentered(_ text: NSAttributedString, centerY: CGFloat, canvasWidth: CGFloat) {
-        let size = text.size()
-        text.draw(at: CGPoint(x: (canvasWidth - size.width) / 2, y: centerY - size.height / 2))
+    /// 拼一条「↓ 14.0 KB/s」：箭头小、数字大、单位中等
+    private static func item(arrow: String,
+                             value: String,
+                             unit: String,
+                             numberSize: CGFloat,
+                             unitSize: CGFloat,
+                             numberColor: UIColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+
+        result.append(NSAttributedString(string: arrow, attributes: [
+            .font: roundedMonospacedFont(size: numberSize * 0.62, weight: .semibold),
+            .foregroundColor: UIColor(white: 1.0, alpha: 0.45)
+        ]))
+        result.append(NSAttributedString(string: " " + value, attributes: [
+            .font: roundedMonospacedFont(size: numberSize, weight: .semibold),
+            .foregroundColor: numberColor
+        ]))
+        result.append(NSAttributedString(string: " " + unit, attributes: [
+            .font: roundedMonospacedFont(size: unitSize, weight: .medium),
+            .foregroundColor: UIColor(white: 1.0, alpha: 0.5)
+        ]))
+
+        return result
+    }
+
+    private static func draw(_ item: NSAttributedString, in rect: CGRect) {
+        let size = item.size()
+        item.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
     }
 
     /// 对数刻度：1 B/s -> 0，10 MB/s -> 1
@@ -157,8 +163,8 @@ final class SpeedGaugeRenderer {
     // MARK: - 像素缓冲
 
     private func makePixelBuffer(from cgImage: CGImage) -> CVPixelBuffer? {
-        let width = pixelSize
-        let height = pixelSize
+        let w = width
+        let h = height
 
         let attributes: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
@@ -168,8 +174,8 @@ final class SpeedGaugeRenderer {
 
         var pixelBuffer: CVPixelBuffer?
         let status = CVPixelBufferCreate(kCFAllocatorDefault,
-                                        width,
-                                        height,
+                                        w,
+                                        h,
                                         kCVPixelFormatType_32BGRA,
                                         attributes as CFDictionary,
                                         &pixelBuffer)
@@ -179,27 +185,27 @@ final class SpeedGaugeRenderer {
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
 
         guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer),
-                                     width: width,
-                                     height: height,
+                                     width: w,
+                                     height: h,
                                      bitsPerComponent: 8,
                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
                                      space: CGColorSpaceCreateDeviceRGB(),
                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                         | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
 
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         return buffer
     }
 
     private func markDisplayImmediately(_ sampleBuffer: CMSampleBuffer) {
         guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer,
                                                                          createIfNecessary: true),
-              CFArrayGetCount(attachments) > 0 else { return }
+              CFArrayGetCount(attachments) > 0,
+              let raw = CFArrayGetValueAtIndex(attachments, 0) else { return }
 
-        let raw = CFArrayGetValueAtIndex(attachments, 0)
-        let dictionary = unsafeBitCast(raw, to: CFMutableDictionary.self)
-        CFDictionarySetValue(dictionary,
-                             Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
-                             Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        let dictionary = Unmanaged<CFMutableDictionary>.fromOpaque(raw).takeUnretainedValue()
+        let key = UnsafeRawPointer(Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque())
+        let value = UnsafeRawPointer(Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        CFDictionarySetValue(dictionary, key, value)
     }
 }

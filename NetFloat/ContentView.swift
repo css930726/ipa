@@ -29,7 +29,7 @@ struct ContentView: View {
                 }
 
                 PiPPreviewView()
-                    .frame(width: 176, height: 176)
+                    .frame(width: 240, height: 60)
 
                 HStack(spacing: 12) {
                     statBlock(title: "下载", value: SpeedGaugeRenderer.split(monitor.speed.download))

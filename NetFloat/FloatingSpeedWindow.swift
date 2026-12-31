@@ -16,7 +16,7 @@ final class FloatingSpeedWindow: NSObject, ObservableObject {
     @Published private(set) var statusMessage = ""
 
     private let monitor = NetworkSpeedMonitor.shared
-    private let renderer = SpeedGaugeRenderer(pixelSize: 360)
+    private let renderer = SpeedGaugeRenderer(width: 720, height: 180)
 
     private var displayLayer: AVSampleBufferDisplayLayer?
     private var pipController: AVPictureInPictureController?
@@ -124,7 +124,6 @@ final class FloatingSpeedWindow: NSObject, ObservableObject {
 
         if layer.status == .failed {
             layer.flush()
-            layer.requiresFlushToResumeDecoding = true
             return
         }
         guard layer.isReadyForMoreMediaData else { return }
