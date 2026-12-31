@@ -124,7 +124,6 @@ final class FloatingSpeedWindow: NSObject, ObservableObject {
 
         if layer.status == .failed {
             layer.flush()
-            layer.requiresFlushToResumeDecoding = true
             return
         }
         guard layer.isReadyForMoreMediaData else { return }
